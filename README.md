@@ -59,6 +59,7 @@ LaTeX:
 | [`greek-unicode2latex`](src/latex_toolkit/greek_unicode2latex/README.md) | Unicode math symbols to LaTeX macros, in math only |
 | [`math-dollar2latex`](src/latex_toolkit/math_dollar2latex/README.md) | `$...$` to `\(...\)` and `$$...$$` to `\[...\]` |
 | [`math-latex2dollar`](src/latex_toolkit/math_latex2dollar/README.md) | `\(...\)` to `$...$` and `\[...\]` to `$$...$$` |
+| [`notes`](src/latex_toolkit/notes/README.md) | take `\toLLM`/`\fromLLM` notes out of a file for a coauthor, and put them back into the version that comes back |
 | [`sentence-per-line`](src/latex_toolkit/sentence_per_line/README.md) | one prose sentence per line, changing only whitespace |
 | [`syntax-regularizer`](src/latex_toolkit/syntax_regularizer/README.md) | regularize source layout: spacing, line breaks, environments |
 | [`template`](src/latex_toolkit/template/README.md) | example transformation (`\emph` to `\textbf`), the starting point for a new command |
