@@ -11,10 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from latex_toolkit.lib import snapper
+from latex_toolkit.sentence_per_line import sentence_per_line as command
 from latex_toolkit.sentence_per_line import transform_text
-from latex_toolkit.sentence_per_line import (
-    sentence_per_line as command,
-)
 
 
 def test_sentences_and_paragraphs_use_independent_physical_lines() -> None:
@@ -85,17 +84,13 @@ def test_captions_and_footnotes_format_depth_first() -> None:
     )
 
 
-def test_attached_footnote_edges_suppress_new_tex_spaces() -> None:
-    """Footnote line isolation uses comments where either edge was attached."""
+def test_attached_footnote_stays_attached_without_inserted_characters() -> None:
+    """A footnote attached to its word stays attached: no comment character is inserted."""
     source = r"Text\footnote{One sentence. Two sentences.}, then ends. Next."
 
     transformed = transform_text(source)
 
-    assert transformed == (
-        "Text%\n"
-        "\\footnote{One sentence.\nTwo sentences.}%\n"
-        ", then ends.\nNext."
-    )
+    assert transformed == "Text\\footnote{One sentence.\nTwo sentences.}, then ends.\nNext."
     assert transform_text(transformed) == transformed
 
 
@@ -222,7 +217,7 @@ def test_proof_fixture_formats_around_display_math_without_losing_wrappers() -> 
         "One way to see this without choosing coordinates on the constrained "
         "hyperplanes is the following."
     ) in transformed
-    assert "proves the claim.\nThe distributional statement" in transformed
+    assert "proves the claim.\n  The distributional statement" in transformed
     assert transformed.count("\\begin{proof}") == 1
     assert transformed.count("\\end{proof}") == 1
     assert transform_text(transformed) == transformed
@@ -231,25 +226,21 @@ def test_proof_fixture_formats_around_display_math_without_losing_wrappers() -> 
 def test_cli_failure_leaves_existing_destination_unchanged(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A Snapper failure occurs before file output is opened or replaced."""
+    """A Snapper failure exits with status 1 and a message before file output is opened or replaced."""
     source_path = tmp_path / "paper.tex"
     output_path = tmp_path / "sentences.tex"
     source_path.write_text("First. Second.", encoding="utf-8")
     output_path.write_text("existing destination", encoding="utf-8")
-
     monkeypatch.setattr(
-        command.subprocess,
+        snapper.subprocess,
         "run",
-        lambda *args, **kwargs: SimpleNamespace(
-            returncode=3,
-            stdout=b"",
-            stderr=b"formatter error",
-        ),
+        lambda *args, **kwargs: SimpleNamespace(returncode=3, stdout=b"", stderr=b"formatter error"),
     )
 
-    with pytest.raises(RuntimeError, match="formatter error"):
-        command.main([str(source_path), "--output", str(output_path)])
+    assert command.main([str(source_path), "--output", str(output_path)]) == 1
+    assert "latex-toolkit sentence-per-line: snapper failed with exit code 3: formatter error" in capsys.readouterr().err
     assert output_path.read_text(encoding="utf-8") == "existing destination"
 
 
@@ -258,21 +249,13 @@ def test_clipboard_failure_does_not_replace_clipboard_text(
 ) -> None:
     """Clipboard output is copied only after Snapper completes successfully."""
     copied: list[str] = []
-    fake_clipboard = SimpleNamespace(
-        paste=lambda: "First. Second.",
-        copy=copied.append,
-    )
+    fake_clipboard = SimpleNamespace(paste=lambda: "First. Second.", copy=copied.append)
     monkeypatch.setitem(__import__("sys").modules, "pyperclip", fake_clipboard)
     monkeypatch.setattr(
-        command.subprocess,
+        snapper.subprocess,
         "run",
-        lambda *args, **kwargs: SimpleNamespace(
-            returncode=4,
-            stdout=b"",
-            stderr=b"formatter error",
-        ),
+        lambda *args, **kwargs: SimpleNamespace(returncode=4, stdout=b"", stderr=b"formatter error"),
     )
 
-    with pytest.raises(RuntimeError, match="formatter error"):
-        command.main(["--clipboard"])
+    assert command.main(["--clipboard"]) == 1
     assert copied == []

@@ -1,6 +1,6 @@
 # Command Documentation Guide
 
-Each public command package under `src/` must have a local
+Each command package under `src/latex_toolkit/` must have a local
 `README.md` that explains:
 - what the command does
 - how to run the command
@@ -12,10 +12,10 @@ The root `README.md` is a short summary of the toolkit with links to per-command
 Use this structure unless a command has a strong reason to differ:
 
 ````markdown
-# `<package_name>`
+# `<command-name>`
 
 One short paragraph stating the command purpose, source syntax, and target
-syntax. Mention the historical help label if it differs from the package name.
+syntax.
 
 ## Use Cases
 
@@ -24,23 +24,16 @@ syntax. Mention the historical help label if it differs from the package name.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.<package_name> .\paper.tex
-python -m latex_toolkit.<package_name> .\paper.tex -o .\paper.out.tex
-python -m latex_toolkit.<package_name> --clipboard
+```sh
+latex-toolkit <command-name> paper.tex             # in place; the original goes to .backup/
+latex-toolkit <command-name> paper.tex -o out.tex  # into another file
+latex-toolkit <command-name> --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit <command-name>                       # the clipboard (also: --clipboard)
 ```
 
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | Input path semantics, if supported. |
-| `-o`, `--output`, `--output-file` | Output path behavior, if supported. |
-| `--clipboard` | Clipboard behavior, if supported. |
-| `-B`, `--no-backup` | Backup behavior, if supported. |
-| command-specific option | Command-specific contract. |
-
-Omit options the command does not expose.
+The shared options (`-o`, `-B`, `--stdin`, `--clipboard`) are those of every
+command (`docs/development_guide.md`); describe them in one sentence. Add an
+`## Options` table only for options of this command alone.
 
 ## Examples
 
@@ -77,5 +70,6 @@ input or clipboard contents are changed.
 
 ## Naming
 
-Use the importable package directory as the canonical README title and Python
-module path, for example `strip_comments`.
+Use the command name as the README title, for example `sentence-per-line`: the
+package folder name with `_` replaced by `-`. Python module paths keep the
+package name (`latex_toolkit.sentence_per_line`).

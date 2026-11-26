@@ -20,16 +20,11 @@ one label unit, so the same placement rules apply when ``\eqnum`` is absent.
 
 from __future__ import annotations
 
-import argparse
 import re
-import sys
 from collections.abc import Iterable, Sequence
-from pathlib import Path
 from typing import Any
 
-from latex_toolkit.lib.backup import backup_file
-from latex_toolkit.lib.streams import configure_utf8_standard_streams
-
+from latex_toolkit.lib.text_command import run_text_command
 
 # These display environments can contain labels. Equation variants have one
 # equation number, while align variants assign labels to individual rows.
@@ -238,66 +233,25 @@ def _parse(source: str) -> Any | None:
     return nodes
 
 
-def _process_file(input_path: Path, output_path: Path) -> Path:
-    """Transform one UTF-8 LaTeX file and write a separate UTF-8 result."""
-    source = input_path.read_text(encoding="utf-8")
-    output_path.write_text(transform_text(source), encoding="utf-8")
-    return output_path
-
-
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run equation-number label normalization in file, clipboard, or stdin mode."""
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-    if args.input_file is None and not args.clipboard and not args.stdin:
-        args.clipboard = True
-    selected_inputs = sum((args.input_file is not None, args.clipboard, args.stdin))
-    if selected_inputs != 1:
-        parser.error("provide an input file, --clipboard, or --stdin")
-    if (args.clipboard or args.stdin) and args.output_file is not None:
-        parser.error("--output cannot be used with --clipboard or --stdin")
+    """Run equation-label normalization on a file, the clipboard, or standard streams.
 
-    if args.clipboard:
-        _transform_clipboard()
-        return 0
-    if args.stdin:
-        configure_utf8_standard_streams()
-        sys.stdout.write(transform_text(sys.stdin.read()))
-        return 0
+    Parameters
+    ----------
+    argv : sequence of str, optional
+        Command-line arguments without the program name.
 
-    if args.output_file is None and not args.no_backup:
-        backup_file(args.input_file)
-    output_path = args.output_file or args.input_file
-    _process_file(args.input_file, output_path)
-    print(f"Transformed file written to: {output_path}")
-    return 0
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the interface for file, clipboard, and standard-stream workflows."""
-    parser = argparse.ArgumentParser(description="Normalize \\eqnum equation labels.")
-    parser.add_argument("input_file", nargs="?", type=Path, help="UTF-8 LaTeX file")
-    parser.add_argument(
-        "-o", "--output", "--output-file", dest="output_file", type=Path,
-        help="destination path; preserves INPUT and skips its backup",
+    Returns
+    -------
+    int
+        Process exit status; zero indicates success.
+    """
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description='Normalize \\eqnum equation labels.',
+        package=__package__,
     )
-    parser.add_argument(
-        "-B", "--no-backup", action="store_true", help="overwrite INPUT without a backup"
-    )
-    parser.add_argument("--clipboard", action="store_true", help="transform the clipboard")
-    parser.add_argument("--stdin", action="store_true", help="read stdin and write stdout")
-    return parser
-
-
-def _transform_clipboard() -> None:
-    """Transform nonempty clipboard text and copy it back only on success."""
-    import pyperclip
-    source = pyperclip.paste()
-    if not source.strip():
-        print("Clipboard is empty; nothing was changed.")
-        return
-    pyperclip.copy(transform_text(source))
-    print("Normalized equation labels written back to the clipboard.")
 
 
 if __name__ == "__main__":

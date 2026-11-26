@@ -1,4 +1,4 @@
-# full_normalize
+# `full-normalize`
 
 Apply the toolkit's complete normalization pipeline: dollar-to-command math
 delimiter conversion, syntax regularization, parsed macro-argument and
@@ -22,31 +22,23 @@ in full. It requires `snapper-fmt` through the sentence-formatting stage.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.full_normalize .\paper.tex
-python -m latex_toolkit.full_normalize .\paper.tex -o .\paper.out.tex
-python -m latex_toolkit.full_normalize --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.full_normalize --stdin
+```sh
+latex-toolkit full-normalize paper.tex             # in place; the original goes to .backup/
+latex-toolkit full-normalize paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit full-normalize --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit full-normalize                       # the clipboard (also: --clipboard)
 ```
 
-Without an output path, file mode writes `paper_full_normalized.tex` beside the
-source. Clipboard mode replaces nonempty clipboard text. Standard-stream mode
-reads stdin and writes only the transformed text to stdout. Neither mode can be
-combined with a file or output path.
+The options are those of every command (`latex-toolkit full-normalize --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit full-normalize` with the
+environment's Python.
 
 ## Python API
 
 `transform_text(source)` runs the complete pipeline in memory.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 LaTeX file to transform in place. |
-| `-o`, `--output`, `--output-file` | Write a separate result and preserve the input. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read all source from stdin and write only transformed source to stdout. |
-| `-B`, `--no-backup` | Skip the timestamped backup when overwriting the input. |
 
 ## Examples
 
@@ -57,10 +49,10 @@ macro arguments and math scripts receive explicit braces.
 ## Behavior Notes
 
 The pipeline requires `snapper-fmt`; failures leave the destination unopened.
-Protected regions follow the contracts of `math_dollar2latex`,
-`syntax_regularizer`, `brace_args`, and `sentence_per_line`.
+Protected regions follow the contracts of `math-dollar2latex`,
+`syntax-regularizer`, `brace-args`, and `sentence-per-line`.
 
 ## Related Commands
 
-`math_dollar2latex`, `syntax_regularizer`, `brace_args`, `sentence_per_line`,
-and `eqnum_label` are the component commands used by this pipeline.
+`math-dollar2latex`, `syntax-regularizer`, `brace-args`, `sentence-per-line`,
+and `eqnum-label` are the component commands used by this pipeline.

@@ -8,15 +8,11 @@ removed while math, verbatim, and table-like environments retain their layout.
 
 from __future__ import annotations
 
-import argparse
 import re
-import sys
 from collections.abc import Iterable, Sequence
-from pathlib import Path
 from typing import Any
 
-from latex_toolkit.lib.backup import backup_file
-from latex_toolkit.lib.streams import configure_utf8_standard_streams
+from latex_toolkit.lib.text_command import run_text_command
 
 
 def transform_text(source: str) -> str:
@@ -72,78 +68,25 @@ def transform_text(source: str) -> str:
     return transformed
 
 
-def _process_file(input_path: Path, output_path: Path) -> Path:
-    """Transform one UTF-8 LaTeX file and write a separate UTF-8 result.
-
-    Parameters
-    ----------
-    input_path : pathlib.Path
-        Source file to read without modifying.
-    output_path : pathlib.Path
-        Destination to create or replace with transformed source.
-
-    Returns
-    -------
-    pathlib.Path
-        The destination supplied by the caller.
-
-    Raises
-    ------
-    OSError
-        The source cannot be read or the destination cannot be written.
-    """
-    # Complete the transformation before opening the destination so a failure
-    # cannot truncate an existing file.
-    source = input_path.read_text(encoding="utf-8")
-    transformed = transform_text(source)
-    output_path.write_text(transformed, encoding="utf-8")
-    return output_path
-
-
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run syntax regularization in file, clipboard, or standard-stream mode.
-
-    With no arguments, the command transforms the system clipboard.
+    """Run syntax regularization on a file, the clipboard, or standard streams.
 
     Parameters
     ----------
     argv : sequence of str, optional
-        Command-line arguments without the executable name.
+        Command-line arguments without the program name.
 
     Returns
     -------
     int
         Process exit status; zero indicates success.
-
-    Raises
-    ------
-    SystemExit
-        Arguments select incompatible input or output modes.
     """
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-    if args.input_file is None and not args.clipboard and not args.stdin:
-        args.clipboard = True
-    selected_inputs = sum((args.input_file is not None, args.clipboard, args.stdin))
-    if selected_inputs != 1:
-        parser.error("provide an input file, --clipboard, or --stdin")
-    if (args.clipboard or args.stdin) and args.output_file is not None:
-        parser.error("--output cannot be used with --clipboard or --stdin")
-
-    if args.clipboard:
-        _transform_clipboard()
-        return 0
-    if args.stdin:
-        configure_utf8_standard_streams()
-        sys.stdout.write(transform_text(sys.stdin.read()))
-        return 0
-
-    if args.output_file is None and not args.no_backup:
-        backup_file(args.input_file)
-    output_path = args.output_file or args.input_file
-    _process_file(args.input_file, output_path)
-    print(f"Transformed file written to: {output_path}")
-    return 0
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description='Regularize LaTeX source layout.',
+        package=__package__,
+    )
 
 
 # Parsing and source transformation
@@ -321,11 +264,11 @@ def _regularize_scope(source: str, nodes: Iterable[Any]) -> str:
     reparsed = _parse(regularized)
     if reparsed is None:
         return regularized
-    protected_ranges = _protected_ranges(reparsed)
+    indentation_protected = _protected_ranges(reparsed)
     indentation_edits: list[tuple[int, int, str]] = []
     for match in re.finditer(r"(?m)^[ \t]+", regularized):
         first_token = match.end()
-        if not any(start <= first_token < end for start, end in protected_ranges):
+        if not any(start <= first_token < end for start, end in indentation_protected):
             indentation_edits.append((match.start(), match.end(), ""))
     return _apply_edits(regularized, indentation_edits)
 
@@ -581,52 +524,6 @@ def _protected_ranges(nodes: Iterable[Any]) -> tuple[tuple[int, int], ...]:
 
 
 # Dependency and command boundaries
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the interface for file, clipboard, and standard-stream workflows."""
-    parser = argparse.ArgumentParser(description="Regularize LaTeX source layout.")
-    parser.add_argument("input_file", nargs="?", type=Path, help="UTF-8 LaTeX file")
-    parser.add_argument(
-        "-o",
-        "--output",
-        "--output-file",
-        dest="output_file",
-        type=Path,
-        help="destination path; preserves INPUT and skips its backup",
-    )
-    parser.add_argument(
-        "-B", "--no-backup", action="store_true", help="overwrite INPUT without a backup"
-    )
-    parser.add_argument(
-        "--clipboard",
-        action="store_true",
-        help="transform the system clipboard instead of a file",
-    )
-    parser.add_argument(
-        "--stdin",
-        action="store_true",
-        help="read UTF-8 LaTeX from stdin and write the result to stdout",
-    )
-    return parser
-
-
-def _default_output_path(input_path: Path) -> Path:
-    """Return a sibling path with ``_regularized`` before its extension."""
-    suffix = input_path.suffix or ".tex"
-    stem = input_path.stem if input_path.suffix else input_path.name
-    return input_path.with_name(f"{stem}_regularized{suffix}")
-
-
-def _transform_clipboard() -> None:
-    """Transform nonempty clipboard text and copy it back only on success."""
-    import pyperclip
-    source = pyperclip.paste()
-    if not source.strip():
-        print("Clipboard is empty; nothing was changed.")
-        return
-    pyperclip.copy(transform_text(source))
-    print("Regularized LaTeX written back to the clipboard.")
 
 
 if __name__ == "__main__":

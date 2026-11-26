@@ -1,4 +1,4 @@
-# math_dollar2latex
+# `math-dollar2latex`
 
 Convert parsed dollar-delimited math without modifying its contents: inline
 `$...$` becomes `\(...\)`, and display `$$...$$` becomes `\[...\]`. Because
@@ -7,7 +7,7 @@ and already command-delimited math are not mistaken for targets.
 
 In complete LaTeX documents, only math in top-level `document` bodies changes;
 the preamble remains untouched. Input without a `document` environment is
-treated as a fragment. See `math_latex2dollar` for the exact reverse conversion.
+treated as a fragment. See `math-latex2dollar` for the exact reverse conversion.
 
 ## Use Cases
 
@@ -16,31 +16,23 @@ treated as a fragment. See `math_latex2dollar` for the exact reverse conversion.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.math_dollar2latex .\paper.tex
-python -m latex_toolkit.math_dollar2latex .\paper.tex -o .\paper.out.tex
-python -m latex_toolkit.math_dollar2latex --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.math_dollar2latex --stdin
+```sh
+latex-toolkit math-dollar2latex paper.tex             # in place; the original goes to .backup/
+latex-toolkit math-dollar2latex paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit math-dollar2latex --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit math-dollar2latex                       # the clipboard (also: --clipboard)
 ```
 
-Without an output path, file mode writes `paper_latex_delimiters.tex` beside
-the source. Clipboard mode replaces nonempty clipboard text. Standard-stream
-mode reads stdin and writes only the transformed text to stdout. Neither mode
-can be combined with a file or output path.
+The options are those of every command (`latex-toolkit math-dollar2latex --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit math-dollar2latex` with the
+environment's Python.
 
 ## Python API
 
 `transform_text(source)` converts document bodies or LaTeX fragments.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 LaTeX file to convert. |
-| `-o`, `--output`, `--output-file` | Write a separate result and preserve the input. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read stdin and write only converted source to stdout. |
-| `-B`, `--no-backup` | Skip the backup when overwriting the input. |
 
 ## Examples
 
@@ -53,4 +45,4 @@ Escaped dollars, comments, and already command-delimited math are preserved.
 
 ## Related Commands
 
-`math_latex2dollar` performs the reverse conversion.
+`math-latex2dollar` performs the reverse conversion.

@@ -1,93 +1,161 @@
 # Development Guide
 
-This guide records project-level architecture rules that are broader than
-ordinary Python style, docstring format, or test policy.
+This guide records the layout of the repository and the rules that are broader
+than ordinary Python style (`python_rules.md`), docstrings
+(`docstring_schema.md`) and tests (`tests.md`).
 
-## Library Boundary
+## Layout
 
-`src/latex_toolkit/lib/` is for meaningful shared code.
+```text
+latex-toolkit            the one program: install, uninstall, status, help, and the commands
+latex-toolkit.cmd        its Windows shim (CRLF; runs the program with the python on PATH)
+pyproject.toml           the package, its dependencies, the dev extra, ruff, mypy, pytest
+src/latex_toolkit/
+  __main__.py, cli.py    the dispatcher: python -m latex_toolkit COMMAND [ARGS...]
+  lib/                   shared code (below)
+  <command>/             one folder per command: __init__.py, <command>.py, __main__.py, README.md
+tests/                   the tests; tests/fixtures/ holds sample LaTeX
+docs/                    these documents
+```
 
-Put code in `lib` only when it is reusable across command families, represents
-shared infrastructure, or is an intentional public Python building block. Good
-examples include file backup policy, clipboard boundaries, TeX file I/O, and
-LaTeX parsing primitives used by multiple unrelated commands.
+Only `latex-toolkit` and its shim are programs at the top of the checkout.
 
-Do not move command-specific behavior into `lib` merely to avoid import
-awkwardness, to make tests easier to write, or to make a command file shorter.
-If behavior belongs to one command family, keep it with that command family.
+## The root program
 
-The current intentional shared library modules are:
+`latex-toolkit` is standard-library Python (3.11 or later) and finds its
+checkout from its own path, so it runs from a link or a shim as well as from
+the checkout. It does two things:
 
-- `backup`: file backup policy shared by mutating commands.
-- `clipboard`: the system clipboard boundary used by clipboard-enabled
-  commands.
-- `core`: the `TexFile` value object and TeX file I/O helpers.
-- `latex`: lightweight LaTeX source inspection, comment handling, include
-  traversal, and small public text helpers shared by multiple commands.
-- `latex_parser`: tokenization and document-region primitives used by command
-  transforms.
-- `logging_config`: command execution wrappers and logging setup.
+- The machine commands. `install` makes a virtual environment at
+  `${XDG_DATA_HOME:-~/.local/share}/latex-toolkit/venv` (`%LOCALAPPDATA%` on
+  Windows) with an editable install of the checkout (uv when it is on PATH,
+  else venv and pip; older installed Pythons when a dependency has no build
+  for the running one), records the checkout and the digest of
+  `pyproject.toml` in `latex-toolkit-install.json` inside it (the environment
+  is rebuilt only when these change, or with `--reinstall` / `--python`), and
+  puts only `latex-toolkit` into `--bin` (default `~/.local/bin`): a symbolic
+  link to the root program, or on Windows (or with `--shim`) a sh and a `.cmd`
+  shim with a marker line. A file of that name that is not its own is kept
+  (exit status 1) unless `--force`; PATH is never edited. `uninstall` removes
+  only its link or shims and the environment; `status` reports each with
+  `ok`, `-`, `problem` or `note`. The code shape follows the root program of
+  agenttools.
+- The commands for text. Any first word that is a command name is passed with
+  all its arguments to `python -m latex_toolkit` in the environment's Python;
+  standard input, output and the exit status are the command's own. Before
+  `install` it says to run `latex-toolkit install` (exit status 1).
 
-The `src/latex_toolkit/lib/snapper-fmt/` directory is not shared toolkit
-source. It is the ignored repository-local install prefix for the external
-`snapper-fmt` command used by `snapper_format`, and only its `README.md` and
-`.gitignore` should be tracked.
+Output lines are `word text` with the words `ok`, `-`, `added`, `updated`,
+`removed`, `would`, `kept`, `problem`, `note`; errors go to standard error as
+`latex-toolkit: message`. Exit status: 0 done, 1 a problem, 2 a wrong command
+line or an unknown command.
 
-Command-family transforms live directly under `src/latex_toolkit/<command_name>/`.
-Do not add a `commands/` nesting layer. Public command-level text transforms
-are exposed through each command package's transformation module when a direct
-Python entrypoint is useful.
+## Commands and the dispatcher
 
-## Package Public APIs
+A command is a package `src/latex_toolkit/<name>/` whose `__init__.py`
 
-Package `__init__.py` files should re-export only intentionally public APIs,
-normally the text transformation entrypoint and any public transformation
-objects such as `DocumentTransformer`. File-processing, clipboard, parser,
-dependency, and other command-internal helpers should be private and must not
-be re-exported from the package. A name should reflect its visibility: use a
-leading underscore for helpers and classes that are intended to remain private.
+- assigns a string literal to `SUMMARY`: the one line `latex-toolkit help`
+  shows, and the mark that the package is a command;
+- exports `main(argv=None) -> int`, the command line.
 
-## Command Package Names
+The command's name is the folder name with `_` replaced by `-`
+(`sentence_per_line` is `latex-toolkit sentence-per-line`; MyST Markdown
+commands keep their `mdt_` prefix). `latex_toolkit.cli` finds the commands
+with `pkgutil` and reads `SUMMARY` with `ast`, without importing them, so the
+root program can list them with any Python before the environment exists.
+There is no list of commands anywhere else: no console scripts, no wrapper
+files.
 
-Command package directories use underscores, not dashes.
+### Adding a command
 
-Use valid Python identifiers for command module names so commands can import
-each other directly and normal Python tooling can inspect them without special
-loading code. User-facing documentation may describe historical or shell-facing
-spellings, but source package directories should keep underscore names.
+1. Copy `src/latex_toolkit/template/` to `src/latex_toolkit/<name>/` (a valid
+   Python identifier) and rename `template.py` to `<name>.py`.
+2. Write `transform_text(source) -> str` in `<name>.py`, and a `main` that
+   calls the shared command line:
 
-## Direct And Reverse Commands
+   ```python
+   def main(argv: Sequence[str] | None = None) -> int:
+       return run_text_command(argv, transform=transform_text, description="...", package=__package__)
+   ```
 
-Direct and reverse commands are allowed and encouraged to import from each
-other when they are one command family.
+   (`file_kind="MyST Markdown"` for a Markdown command, `keep_newlines=True`
+   when the transform keeps CRLF itself.)
+3. In `__init__.py`, export `main` and `transform_text` and set `SUMMARY`.
+4. Write its `README.md` (`command_documentation_guide.md`), add it to the
+   command table of the top-level `README.md`, and add tests of its behavior.
 
-For example, a reverse command may call the direct command's parser,
-`transform_text`, or `main` with a forced reverse option. Prefer this over
-moving command-family implementation code into `lib`. Shared command-family
-code should live near the commands that own it unless it becomes meaningful
-shared infrastructure for unrelated command families.
+`latex-toolkit help` lists it at once; `latex-toolkit <name> --stdin` runs it.
 
-## Command Write Behavior
+## The shared command line
 
-File-transforming commands share an observable write contract. By default, a
-command called with an input path overwrites that input after saving its
-original contents in a timestamped backup under `.backup`. The `-B` and
-`--no-backup` options skip backup creation. The `-o`, `--output`, and
-`--output-file` options write the transformed text to a separate path, preserve
-the source file, and do not create a backup.
+`lib/text_command.run_text_command(...)` is the command line of every
+command: `INPUT` is transformed in place after a timestamped backup in
+`.backup/` beside it, `-o`/`--output` writes elsewhere and keeps `INPUT`
+(no backup), `-B`/`--no-backup` skips the backup, `--stdin` reads the whole of
+standard input as UTF-8 and writes only the result to standard output, and
+`--clipboard` (also the default without arguments) transforms the system
+clipboard. Two sources, or `-o` without a file, are a wrong command line
+(exit status 2). The result is complete before anything is written; a failure
+(a file that cannot be read, a missing or failing `snapper`) is one line on
+standard error, `latex-toolkit <command>: message`, and exit status 1.
 
-Clipboard mode is also part of the user-facing command contract. Commands with
-`--clipboard` read text from the system clipboard, write transformed text back
-to the system clipboard, and reject simultaneous input or output paths with a
-parser error.
+Editors use `--stdin` as a filter (the Emacs filter tools replace a region
+with standard output on exit status 0), so standard output carries the text
+only: warnings go to standard error.
 
-Standard-stream mode is selected with `--stdin`. It reads the complete source
-from standard input and writes only the transformed source to standard output.
-It cannot be combined with an input path, output path, or clipboard mode.
+## Library boundary
 
-Permanent tests should protect those user-visible effects by invoking the CLI
-or a public command entrypoint and mocking only real boundaries such as the
-system clipboard. Do not add permanent tests for helper imports, package
-metadata, marker constants, dispatcher absence, or other implementation choices.
-Use this guide and local source comments for architecture constraints that are
-important but not directly observable.
+`src/latex_toolkit/lib/` is for meaningful shared code: reusable across
+command families, shared infrastructure, or an intentional public building
+block. Do not move command-specific behavior into `lib` to shorten a command
+file or ease testing; behavior of one command family stays with that family.
+
+The shared modules are:
+
+- `text_command`: the command line of every command (above).
+- `backup`: the timestamped backup before a file is overwritten.
+- `streams`: UTF-8 standard streams, whatever the console's code page.
+- `snapper`: sentence boundaries from the `snapper` formatter (snapper-fmt),
+  used by `sentence-per-line` and `mdt-sentence-per-line`. It is an oracle:
+  it returns where sentences end between given words, and the caller writes
+  line breaks into its own source.
+- `markdown`: the MyST Markdown classification and transforms behind the
+  `mdt-*` commands.
+
+## Command packages
+
+Command package folders use underscores, so that commands can import each
+other and ordinary Python tooling can inspect them. Package `__init__.py`
+files re-export only intentional public APIs (`main`, `transform_text`, and
+public transformation objects such as `DocumentTransformer`) and set
+`SUMMARY`; helpers are private (leading underscore).
+
+Direct and reverse commands of one family may import each other (a reverse
+command calls the direct command's `transform_text` with a forced direction)
+rather than moving family code into `lib`.
+
+## Parsing LaTeX
+
+Commands parse with pylatexenc 3 (`LatexWalker`; `pyproject.toml` allows
+`>=3.0a33,<4`; 3.0a33 and 3.0b2 are tested). `sentence-per-line` parses with
+`tolerant_parsing=False`, which reports unbalanced or incomplete input as an
+error in every 3.x release, and then leaves the text unchanged; tolerant
+parsing represents such input differently between releases, so a safeguard
+must not depend on it.
+
+## Tests and checks
+
+Make a development environment with uv and run the tests, ruff and mypy:
+
+```sh
+uv venv .venv && uv pip install --python .venv -e ".[dev]"
+.venv/bin/python -m pytest tests -q
+.venv/bin/ruff check src tests latex-toolkit
+.venv/bin/mypy && .venv/bin/mypy latex-toolkit
+```
+
+(System Python too new for a dependency: `uv venv --python 3.14 .venv`.) On
+Windows the programs are in `.venv\Scripts\`. The tests need no network: the
+root program's tests prepare its environment folder by hand; to try a real
+install without touching your own, use a scratch folder:
+`XDG_DATA_HOME=/tmp/lt/data ./latex-toolkit install --bin /tmp/lt/bin`.

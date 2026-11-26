@@ -8,17 +8,12 @@ input without one is treated as a fragment.
 
 from __future__ import annotations
 
-import argparse
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-import re
-import sys
-from pathlib import Path
 from typing import Any
 
-from latex_toolkit.lib.backup import backup_file
-from latex_toolkit.lib.streams import configure_utf8_standard_streams
-
+from latex_toolkit.lib.text_command import run_text_command
 
 # Project shorthand commands that take one mandatory LaTeX argument. Keeping
 # their parser specifications together makes additional local macros explicit.
@@ -325,87 +320,23 @@ def transform_text(source: str) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the argument bracer in file, clipboard, or standard-stream mode.
-
-    With no arguments, the command transforms the system clipboard.
+    """Run the argument bracer on a file, the clipboard, or standard streams.
 
     Parameters
     ----------
     argv : sequence of str, optional
-        Command-line arguments without the executable name.
+        Command-line arguments without the program name.
 
     Returns
     -------
     int
-        Zero after a completed transformation.
-
-    Raises
-    ------
-    SystemExit
-        Arguments select incompatible input or output modes.
+        Process exit status; zero indicates success.
     """
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-    if args.input_file is None and not args.clipboard and not args.stdin:
-        args.clipboard = True
-    selected_inputs = sum((args.input_file is not None, args.clipboard, args.stdin))
-    if selected_inputs != 1:
-        parser.error("provide an input file, --clipboard, or --stdin")
-    if (args.clipboard or args.stdin) and args.output_file is not None:
-        parser.error("--output cannot be used with --clipboard or --stdin")
-
-    if args.clipboard:
-        _process_clipboard()
-    elif args.stdin:
-        configure_utf8_standard_streams()
-        sys.stdout.write(transform_text(sys.stdin.read()))
-    else:
-        if args.output_file is None and not args.no_backup:
-            backup_file(args.input_file)
-        output_path = args.output_file or args.input_file
-        _process_file(args.input_file, output_path)
-        print(f"Transformed file written to: {output_path}")
-    return 0
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the argument-bracing command-line interface."""
-    parser = argparse.ArgumentParser(
-        description="Brace parsed LaTeX macro arguments and math scripts."
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description='Brace parsed LaTeX macro arguments and math scripts.',
+        package=__package__,
     )
-    parser.add_argument("input_file", nargs="?", type=Path, help="UTF-8 LaTeX file")
-    parser.add_argument(
-        "-o", "--output", "--output-file", dest="output_file", type=Path,
-        help="destination path; preserves INPUT and skips its backup",
-    )
-    parser.add_argument(
-        "-B", "--no-backup", action="store_true", help="overwrite INPUT without a backup"
-    )
-    parser.add_argument("--clipboard", action="store_true")
-    parser.add_argument("--stdin", action="store_true")
-    return parser
 
 
-def _default_output_path(input_path: Path) -> Path:
-    """Return a sibling output path with ``_braced`` before the extension."""
-    suffix = input_path.suffix or ".tex"
-    stem = input_path.stem if input_path.suffix else input_path.name
-    return input_path.with_name(f"{stem}_braced{suffix}")
-
-
-def _process_file(input_path: Path, output_path: Path) -> Path:
-    """Transform one UTF-8 source file and write the separate result."""
-    source = input_path.read_text(encoding="utf-8")
-    output_path.write_text(transform_text(source), encoding="utf-8")
-    return output_path
-
-
-def _process_clipboard() -> None:
-    """Transform nonempty clipboard text and copy the result back."""
-    import pyperclip
-    source = pyperclip.paste()
-    if not source.strip():
-        print("Clipboard is empty; nothing was changed.")
-        return
-    pyperclip.copy(transform_text(source))
-    print("Transformed LaTeX written back to the clipboard.")

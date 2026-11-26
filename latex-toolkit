@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+"""latex-toolkit: transformations of LaTeX and MyST Markdown source, run from this checkout.
+
+"install" puts latex-toolkit on PATH, running from this checkout: the code is not copied, so updating the checkout
+updates it. The commands need a few Python packages (pylatexenc, snapper-fmt, myst-parser, pyperclip), so "install"
+first makes a virtual environment for them that holds an editable install of this checkout; latex-toolkit runs every
+command in it.
+
+Run it from the top of the checkout: ./latex-toolkit (Linux, macOS), latex-toolkit.cmd (Windows), or python
+latex-toolkit anywhere; after "install", simply latex-toolkit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+if sys.version_info < (3, 11):  # noqa: UP036  (the script is run directly)
+    sys.exit("latex-toolkit needs Python 3.11 or later")
+
+import tomllib  # noqa: E402  (after the version check: tomllib is new in 3.11)
+
+CHECKOUT = Path(__file__).resolve().parent
+SOURCE = CHECKOUT / "src"
+SELF = CHECKOUT / "latex-toolkit"
+PROGRAM = "latex-toolkit"
+ROOT_MARKER = "the root program of a latex-toolkit checkout"  # in this file: a link to it is ours
+SHIM_MARKER = "latex-toolkit shim"  # in the second line of every shim
+MARKER_FILE = "latex-toolkit-install.json"  # in the environment: which checkout it runs, and from which pyproject.toml
+DEFAULT_BIN = "~/.local/bin"
+WINDOWS = os.name == "nt"
+MACHINE_COMMANDS = ("install", "uninstall", "status", "help")
+
+COMMANDS = """\
+commands for this machine:
+  install    make the environment and put latex-toolkit on PATH
+  uninstall  remove it again, and the environment
+  status     show what is installed and what hides it
+  help       show this help, or the help of one command
+
+commands for text (each reads INPUT and changes it in place after a backup in .backup/; -o OUTPUT writes elsewhere;
+--stdin reads standard input and writes the result to standard output; --clipboard, the default without arguments,
+transforms the clipboard):
+{tools}
+
+options:
+  -h, --help  show this help (after a command: the help of that command)
+  --version   print the version
+
+examples:
+  ./latex-toolkit install                         once, from the checkout: latex-toolkit into ~/.local/bin
+  latex-toolkit status                            what is installed
+  latex-toolkit sentence-per-line paper.tex       one sentence per line, in place (the original goes to .backup/)
+  latex-toolkit full-normalize paper.tex -o out.tex   normalize into another file
+  latex-toolkit sentence-per-line --stdin < a.tex     a filter: standard input to standard output (as editors use it)
+  latex-toolkit mdt-sentence-per-line notes.md    the same for MyST Markdown
+  latex-toolkit help sentence-per-line            the help of a command (same as: latex-toolkit sentence-per-line --help)
+
+Documentation: {checkout}/README.md, {checkout}/docs/README.md
+Exit status: 0 done; 1 a problem, something kept, or an error; 2 a wrong command line or an unknown command.
+"""
+
+INSTALL_HELP = """\
+Put latex-toolkit into the folder --bin, running from this checkout.
+
+1. The environment: a virtual environment at ENV (below) with this checkout installed in editable mode, so the code runs
+   from the checkout and only the dependencies (pylatexenc, snapper-fmt, myst-parser, pyperclip) are installed into it.
+   It is made with uv when uv is on PATH (faster), else with python -m venv and pip. Without --python it uses the
+   Python that runs this; if a dependency has no build for that Python yet, it tries the older Pythons installed here
+   (3.11 or later), newest first. --python must name an installed Python (uv may be set not to download one, as on
+   Fedora). A repeated install leaves the environment as it is unless pyproject.toml changed, it runs another checkout,
+   --python is given or --reinstall is passed.
+2. The program: on Linux and macOS a symbolic link latex-toolkit -> this file. On Windows (or with --shim) small shims
+   instead: latex-toolkit (a sh script, for Git Bash) and latex-toolkit.cmd (for a console), both running this file
+   with the environment's Python. Only latex-toolkit goes on PATH: the commands are its subcommands.
+
+It is safe to repeat; run it again after moving the checkout or when pyproject.toml changes. Links and shims of
+latex-toolkit install are replaced. Any other file of that name is kept, and the exit status is 1, unless you pass
+--force. The folder is created if needed; PATH is not changed, but you are told if the folder is not on it.
+
+ENV: %LOCALAPPDATA%\\latex-toolkit\\venv on Windows, else ${XDG_DATA_HOME:-~/.local/share}/latex-toolkit/venv.
+"""
+
+INSTALL_EXAMPLES = """\
+examples:
+  ./latex-toolkit install                    into ~/.local/bin, the environment on the Python that runs this
+  ./latex-toolkit install --python 3.14      the environment on Python 3.14 (it must be installed; with uv: a version)
+  ./latex-toolkit install --bin ~/bin        into another folder
+  ./latex-toolkit install -n                 show what would be done, change nothing
+  ./latex-toolkit install --force            replace a latex-toolkit that is not of this install
+  ./latex-toolkit install --reinstall        make the environment again from scratch
+"""
+
+UNINSTALL_HELP = """\
+Remove the link or shims of latex-toolkit from the folder --bin, and the environment that install made. Other files are
+kept, and so is this checkout.
+"""
+
+UNINSTALL_EXAMPLES = """\
+examples:
+  latex-toolkit uninstall                 from ~/.local/bin
+  latex-toolkit uninstall --bin ~/bin     from another folder
+  latex-toolkit uninstall -n              show what would be removed
+"""
+
+STATUS_HELP = """\
+Show the environment, what is in the folder --bin, and which latex-toolkit is first on PATH. Nothing is changed.
+
+Each line starts with: ok (installed from this checkout), - (not installed), problem (of another checkout, gone, out of
+date, not of latex-toolkit, or hidden by another program found first on PATH), note (worth knowing, not an error). The
+exit status is 1 if there is a problem.
+"""
+
+STATUS_EXAMPLES = """\
+examples:
+  latex-toolkit status                    the install in ~/.local/bin
+  latex-toolkit status --bin ~/bin        the install in another folder
+"""
+
+HELP_HELP = """\
+Show the help of latex-toolkit, or of one COMMAND. "latex-toolkit help COMMAND" is the same as
+"latex-toolkit COMMAND --help".
+"""
+
+HELP_EXAMPLES = """\
+examples:
+  latex-toolkit help                      the general help (same as: latex-toolkit, latex-toolkit -h, latex-toolkit --help)
+  latex-toolkit help install              the help of install
+  latex-toolkit help sentence-per-line    the help of a command for text
+"""
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Places
+
+
+def say(word: str, text: str) -> None:
+    """Print one line of output."""
+    print(f"{word:<8} {text}", flush=True)
+
+
+def error(text: str) -> None:
+    """Print an error message on standard error."""
+    print(f"{PROGRAM}: {text}", file=sys.stderr, flush=True)
+
+
+def env_dir() -> Path:
+    """Return the folder of the environment that ``install`` makes."""
+    if WINDOWS:
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(os.path.abspath(Path(base).expanduser())) / "latex-toolkit" / "venv"
+
+
+def env_bin(env: Path) -> Path:
+    return env / ("Scripts" if WINDOWS else "bin")
+
+
+def env_python(env: Path) -> Path:
+    return env_bin(env) / ("python.exe" if WINDOWS else "python")
+
+
+def version() -> str:
+    """Return the version of the checkout, from pyproject.toml."""
+    try:
+        with (CHECKOUT / "pyproject.toml").open("rb") as handle:
+            return str(tomllib.load(handle)["project"]["version"])
+    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        return "unknown"
+
+
+def pyproject_digest() -> str:
+    return hashlib.sha256((CHECKOUT / "pyproject.toml").read_bytes()).hexdigest()
+
+
+def read_marker(env: Path) -> dict[str, str] | None:
+    try:
+        data = json.loads((env / MARKER_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def same_path(first: Path | str, second: Path | str) -> bool:
+    return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+
+
+def env_state(env: Path) -> str:
+    """Return the state of the environment.
+
+    ``missing``; ``foreign`` (a folder that install did not make); ``broken`` (made by install, or a virtual environment,
+    but without a working Python or record); ``other`` (it runs another checkout); ``stale`` (pyproject.toml changed
+    since); ``current``.
+    """
+    if not env.exists():
+        return "missing"
+    marker = read_marker(env)
+    if marker is None:
+        return "broken" if (env / "pyvenv.cfg").is_file() else "foreign"
+    if not env_python(env).is_file():
+        return "broken"
+    if not same_path(marker.get("checkout", ""), CHECKOUT):
+        return "other"
+    return "current" if marker.get("pyproject") == pyproject_digest() else "stale"
+
+
+def tool_commands() -> dict[str, str]:
+    """Return the commands for text of this checkout and their summaries (found in ``src``, nothing is imported)."""
+    if str(SOURCE) not in sys.path:
+        sys.path.insert(0, str(SOURCE))
+    from latex_toolkit import cli  # standard library only, so no environment is needed
+
+    found = cli.commands()
+    return {name: text for name, text in found.items() if name not in MACHINE_COMMANDS}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Links and shims
+
+
+def files_of(folder: Path, shim: bool) -> list[Path]:
+    """Return the paths that an installation has in ``folder``."""
+    return [folder / PROGRAM, folder / f"{PROGRAM}.cmd"] if shim else [folder / PROGRAM]
+
+
+def shim_command(env: Path) -> list[str]:
+    """Return the command a shim runs: this file with the environment's Python."""
+    return [str(env_python(env)), str(SELF)]
+
+
+def sh_shim(words: list[str]) -> str:
+    """Return the text of the shim for ``sh`` (Git for Windows runs extensionless scripts with its ``sh``)."""
+    command = " ".join(shlex.quote(Path(word).as_posix()) for word in words)
+    return f'#!/bin/sh\n# {SHIM_MARKER}: written by latex-toolkit install\nexec {command} "$@"\n'
+
+
+def cmd_shim(words: list[str]) -> str:
+    """Return the text of the shim for a Windows console."""
+    command = " ".join(f'"{word}"' for word in words).replace("%", "%%")
+    return f"@echo off\r\nrem {SHIM_MARKER}: written by latex-toolkit install\r\n{command} %*\r\nexit /b %ERRORLEVEL%\r\n"
+
+
+def shim_bytes(path: Path, env: Path) -> bytes:
+    """Return the content of the shim ``path``; ``.cmd`` files are in the console's code page."""
+    words = shim_command(env)
+    if path.suffix == ".cmd":
+        return cmd_shim(words).encode("oem" if WINDOWS else "utf-8")
+    return sh_shim(words).encode("utf-8")
+
+
+def link_target(path: Path) -> Path:
+    return Path(os.path.normpath(path.parent / os.readlink(path)))
+
+
+def text_of(path: Path, size: int = 4000) -> str:
+    try:
+        with path.open("rb") as handle:
+            return handle.read(size).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def is_ours(path: Path) -> bool:
+    """Return whether ``path`` is a link or shim of latex-toolkit install (also of a checkout that moved or is gone)."""
+    if path.is_symlink():
+        target = link_target(path)
+        if target.name == PROGRAM and not target.is_dir():
+            return ROOT_MARKER in text_of(target) if target.exists() else target.parent.name != "bin"
+        return False
+    if not path.is_file():
+        return False
+    lines = text_of(path, 500).splitlines()
+    return len(lines) > 1 and SHIM_MARKER in lines[1]
+
+
+def is_current(path: Path, env: Path, shim: bool) -> bool:
+    """Return whether ``path`` is exactly what ``install`` would write."""
+    if shim:
+        return not path.is_symlink() and path.is_file() and path.read_bytes() == shim_bytes(path, env)
+    return path.is_symlink() and os.readlink(path) == str(SELF)
+
+
+def place(path: Path, env: Path, shim: bool) -> None:
+    """Write the link or shim ``path``, replacing what is there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)  # a link is removed, never written through
+    if shim:
+        path.write_bytes(shim_bytes(path, env))
+        path.chmod(0o755)
+        return
+    if not os.access(SELF, os.X_OK):
+        SELF.chmod(SELF.stat().st_mode | 0o111)
+    path.symlink_to(SELF)
+
+
+def on_path(folder: Path) -> bool:
+    """Return whether ``folder`` is on PATH."""
+    entries = [Path(entry).expanduser() for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
+    return any(same_path(entry.resolve(), folder.resolve()) for entry in entries)
+
+
+def hidden_by(folder: Path) -> str | None:
+    """Return another program that runs instead of the one in ``folder``, if there is one."""
+    found = shutil.which(PROGRAM)
+    if found is None or same_path(Path(found).parent.resolve(), folder.resolve()):
+        exe = folder / f"{PROGRAM}.exe"  # next to a shim, Windows takes this one
+        return str(exe) if WINDOWS and exe.exists() else None
+    return found
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The environment
+
+
+def run_quietly(command: list[str]) -> subprocess.CompletedProcess[str]:
+    environment = {key: value for key, value in os.environ.items() if key not in ("VIRTUAL_ENV", "PYTHONPATH")}
+    return subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment, check=False
+    )
+
+
+def build_env(env: Path, python: str | None, fresh: bool) -> str | None:
+    """Make (if ``fresh``) the environment and install this checkout into it; return an error text, or ``None``."""
+    uv = shutil.which("uv")
+    steps: list[list[str]] = []
+    if fresh:
+        if uv:
+            steps.append([uv, "venv", "--quiet", "--python", python or sys.executable, str(env)])
+        else:
+            base = (shutil.which(python) or python) if python else sys.executable
+            steps.append([base, "-m", "venv", str(env)])
+    if uv:
+        steps.append([uv, "pip", "install", "--quiet", "--python", str(env_python(env)), "-e", str(CHECKOUT)])
+    else:
+        steps.append([str(env_python(env)), "-m", "pip", "install", "--quiet", "--disable-pip-version-check"])
+        steps[-1] += ["-e", str(CHECKOUT)]
+    for step in steps:
+        try:
+            done = run_quietly(step)
+        except OSError as problem:
+            return f"{shlex.join(step)}: {problem}"
+        if done.returncode != 0:
+            tail = "\n".join((done.stderr or done.stdout).strip().splitlines()[-8:])
+            return f"{shlex.join(step)} failed:\n{tail}"
+    marker = {"checkout": str(CHECKOUT), "pyproject": pyproject_digest(), "version": version()}
+    (env / MARKER_FILE).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
+    return None
+
+
+UNSOLVABLE = ("No solution found", "ResolutionImpossible", "No matching distribution found")  # uv, pip, pip
+NO_INTERPRETER = ("No interpreter found", "Python downloads are set to")  # uv: missing, and not fetched
+
+
+def is_unsolvable(text: str) -> bool:
+    """Return whether ``text`` says that the dependencies have no build for the Python of the environment."""
+    return any(part in text for part in UNSOLVABLE)
+
+
+def python_name(minor: int) -> str:
+    """Return how to name Python 3.``minor`` for ``--python``: a version for uv, a program on PATH for venv."""
+    return f"3.{minor}" if shutil.which("uv") else f"python3.{minor}"
+
+
+def has_python(minor: int) -> bool:
+    """Return whether Python 3.``minor`` is installed here: on PATH, or (with uv) one that uv manages."""
+    if shutil.which(f"python3.{minor}"):
+        return True
+    uv = shutil.which("uv")
+    return bool(uv) and run_quietly([str(uv), "python", "find", f"3.{minor}"]).returncode == 0
+
+
+def older_pythons(minor: int) -> list[str]:
+    """Return the installed Pythons older than 3.``minor`` (and at least 3.11), newest first, as ``--python`` takes them."""
+    return [python_name(older) for older in range(minor - 1, 10, -1) if has_python(older)]
+
+
+def minor_of(python: str | None) -> int | None:
+    """Return the minor version of the Python that ``--python`` named (``None``: the one that runs this), if known."""
+    if python is None:
+        return sys.version_info.minor
+    found = re.fullmatch(r"(?:python)?3\.(\d+)(?:\.\d+)?", python.strip())
+    if found:
+        return int(found.group(1))
+    try:
+        done = run_quietly([shutil.which(python) or python, "-c", "import sys; print(sys.version_info[1])"])
+    except OSError:
+        return None
+    return int(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip().isdigit() else None
+
+
+def install_python_text(minor: int) -> str:
+    """Return how to install Python 3.``minor``: the system's package, or with uv."""
+    text = f"install Python 3.{minor} (your system's package python3.{minor}, e.g. sudo dnf install python3.{minor}"
+    return text + (f", or: uv python install 3.{minor})" if shutil.which("uv") else ")")
+
+
+def failure_hint(text: str, python: str | None) -> str | None:
+    """Return what to do after the environment could not be made, when the error says."""
+    minor = minor_of(python)
+    if any(part in text for part in NO_INTERPRETER):
+        if minor is None:
+            return f"{python} was not found: name an installed Python with --python (a path, or with uv a version)"
+        return f"{install_python_text(minor)}, then run this again"
+    if not is_unsolvable(text):
+        return None
+    if minor is None:
+        return "a dependency has no build for this Python; choose an older one: ./latex-toolkit install --python PYTHON"
+    older = older_pythons(minor)
+    if older:
+        return f"a dependency has no build for Python 3.{minor}; choose an older one: ./latex-toolkit install --python {older[0]}"
+    return (
+        f"a dependency has no build for Python 3.{minor}, and no older Python is installed here: "
+        f"{install_python_text(minor - 1)}, then: ./latex-toolkit install --python {python_name(minor - 1)}"
+    )
+
+
+def install_env(env: Path, args: argparse.Namespace) -> bool:
+    """Step 1 of ``install``; return whether the environment is (or would be) usable."""
+    state = env_state(env)
+    if state == "foreign":
+        say("kept", f"{env} exists and is not an environment of latex-toolkit install; move it away and run this again")
+        return False
+    fresh = state in ("missing", "broken") or args.python is not None or args.reinstall
+    if not fresh and state == "current":
+        say("ok", f"environment {env} (unchanged)")
+        return True
+    tool = "uv" if shutil.which("uv") else "venv and pip"
+    why = {
+        "missing": "",
+        "broken": " (it was broken)",
+        "other": f" (it ran {(read_marker(env) or {}).get('checkout')})",
+        "stale": " (pyproject.toml changed)",
+        "current": "",
+    }[state]
+    what = f"environment {env} with {tool}, running {CHECKOUT}{why}"
+    if args.dry_run:
+        say("would", ("make " if fresh else "update ") + what)
+        return True
+    if fresh and env.exists():
+        shutil.rmtree(env)
+    say("note", ("making " if fresh else "updating ") + what + "; this can take a few minutes")
+    problem = build_env(env, args.python, fresh)
+    if problem is not None and fresh and args.python is None and is_unsolvable(problem):
+        # No --python: the default is the Python that runs this, which may be newer than a dependency supports.
+        for older in older_pythons(sys.version_info.minor):
+            say("note", f"a dependency has no build for Python 3.{sys.version_info.minor}; trying {older}")
+            shutil.rmtree(env, ignore_errors=True)
+            problem = build_env(env, older, fresh)
+            if problem is None or not is_unsolvable(problem):
+                break
+    if problem is not None:
+        if fresh:
+            shutil.rmtree(env, ignore_errors=True)
+        error(problem)
+        hint = failure_hint(problem, args.python)
+        if hint:
+            say("note", hint)
+        return False
+    say("updated" if state != "missing" else "added", what)
+    return True
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Machine commands
+
+
+def command_install(args: argparse.Namespace) -> int:
+    """Make the environment, then put the link or shims in place."""
+    env = env_dir()
+    if not install_env(env, args):
+        return 1
+    failed = False
+    wanted = files_of(args.bin, args.shim)
+    for path in wanted:
+        exists = os.path.lexists(path)
+        if is_current(path, env, args.shim):
+            say("ok", f"{path} (unchanged)")
+        elif exists and not is_ours(path) and (not args.force or (path.is_dir() and not path.is_symlink())):
+            say("kept", f"{path} is not a link or shim of latex-toolkit install; --force replaces a file")
+            failed = True
+        else:
+            kind = "shim" if args.shim else "link"
+            if not args.dry_run:
+                place(path, env, args.shim)
+            word = "would" if args.dry_run else "updated" if exists else "added"
+            say(word, f"{kind} {path} -> {SELF}")
+    for path in set(files_of(args.bin, True)) - set(wanted):  # a shim of an earlier install
+        if is_ours(path):
+            if not args.dry_run:
+                path.unlink()
+            say("would" if args.dry_run else "removed", str(path))
+    other = hidden_by(args.bin)
+    if other:
+        say("note", f"{other} runs instead of {PROGRAM} (it comes first on PATH)")
+    if not on_path(args.bin):
+        say("note", f"{args.bin} is not on PATH; add it, so that latex-toolkit is found")
+    if not failed:
+        say("note", "then: latex-toolkit help (the commands), e.g. latex-toolkit sentence-per-line --stdin < paper.tex")
+    return 1 if failed else 0
+
+
+def command_uninstall(args: argparse.Namespace) -> int:
+    """Remove the link, the shims and the environment."""
+    env = env_dir()
+    for path in files_of(args.bin, True):
+        if is_ours(path):
+            if not args.dry_run:
+                path.unlink()
+            say("would" if args.dry_run else "removed", f"remove {path}" if args.dry_run else str(path))
+        elif os.path.lexists(path):
+            say("kept", f"{path} is not a link or shim of latex-toolkit install")
+        elif path.suffix != ".cmd":
+            say("ok", f"{path} (not there)")
+    state = env_state(env)
+    if state == "missing":
+        say("ok", f"environment {env} (not there)")
+    elif state == "foreign":
+        say("kept", f"{env} is not an environment of latex-toolkit install")
+    else:
+        if not args.dry_run:
+            shutil.rmtree(env)
+        say("would" if args.dry_run else "removed", f"environment {env}")
+    return 0
+
+
+def command_status(args: argparse.Namespace) -> int:
+    """Show the environment and the program on PATH."""
+    env = env_dir()
+    state = env_state(env)
+    failed = state not in ("missing", "current")
+    said = {
+        "missing": ("-", "not made (run: ./latex-toolkit install)"),
+        "foreign": ("problem", "is not an environment of latex-toolkit install"),
+        "broken": ("problem", "is broken (run: ./latex-toolkit install)"),
+        "other": ("problem", f"runs another checkout, {(read_marker(env) or {}).get('checkout')}"),
+        "stale": ("problem", "is out of date: pyproject.toml changed (run: ./latex-toolkit install)"),
+        "current": ("ok", f"runs this checkout, {CHECKOUT}"),
+    }[state]
+    say(said[0], f"environment {env} {said[1]}")
+    path = args.bin / PROGRAM
+    present = os.path.lexists(path)
+    if not present:
+        say("-", f"{PROGRAM}: not installed in {args.bin}")
+    elif any(is_current(path, env, shim) for shim in (False, True)):
+        say("ok", f"{PROGRAM}: {path}")
+    elif is_ours(path):
+        say("problem", f"{PROGRAM}: {path} is of another checkout, gone or old (run: ./latex-toolkit install)")
+        failed = True
+    else:
+        say("problem", f"{PROGRAM}: {path} is not of latex-toolkit install")
+        failed = True
+    other = hidden_by(args.bin)
+    if other:
+        say("problem" if present else "note", f"{PROGRAM}: {other} is found first")
+        failed |= present
+    if not on_path(args.bin):
+        say("note", f"{args.bin} is not on PATH")
+    return 1 if failed else 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Commands for text: run in the environment
+
+
+def pass_through(argv: Sequence[str]) -> int:
+    """Run ``python -m latex_toolkit`` with ``argv`` in the environment; its standard streams are this program's."""
+    env = env_dir()
+    python = env_python(env)
+    state = env_state(env)
+    if state not in ("current", "stale"):
+        error(f"the environment is {'not made' if state == 'missing' else state}; run: {PROGRAM} install")
+        return 1
+
+    # Run in this process when this program already runs on the environment's Python (the Windows shims do that).
+    if same_path(python, sys.executable):
+        from latex_toolkit import cli
+
+        return cli.main(argv)
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    try:
+        return subprocess.call([str(python), "-m", "latex_toolkit", *argv], env=environment)
+    except KeyboardInterrupt:
+        return 130
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Command line
+
+
+def folder(text: str) -> Path:
+    """Return ``text`` as an absolute folder."""
+    return Path(os.path.abspath(Path(text).expanduser()))
+
+
+def build_parser(tools: dict[str, str]) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
+    """Return the parser of the machine commands and their parsers (``help`` included)."""
+    raw = argparse.RawDescriptionHelpFormatter
+    parser = argparse.ArgumentParser(
+        prog=PROGRAM, usage=f"{PROGRAM} COMMAND [options]", formatter_class=raw, add_help=False
+    )
+    parser.description = __doc__
+    width = max((len(name) for name in tools), default=0)
+    lines = "\n".join(f"  {name:<{width}}  {text}" for name, text in tools.items())
+    parser.epilog = COMMANDS.format(tools=lines, checkout=CHECKOUT.as_posix())
+    parser.add_argument("-h", "--help", action="help", help=argparse.SUPPRESS)
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND", help=argparse.SUPPRESS)
+    parsers: dict[str, argparse.ArgumentParser] = {}
+    for name, text, examples in (
+        ("install", INSTALL_HELP, INSTALL_EXAMPLES),
+        ("uninstall", UNINSTALL_HELP, UNINSTALL_EXAMPLES),
+        ("status", STATUS_HELP, STATUS_EXAMPLES),
+    ):
+        command = sub.add_parser(
+            name,
+            description=text,
+            epilog=examples,
+            formatter_class=raw,
+            prog=f"{PROGRAM} {name}",
+            usage=f"{PROGRAM} {name} [options]",
+        )
+        command.add_argument(
+            "--bin",
+            type=folder,
+            default=folder(DEFAULT_BIN),
+            metavar="DIR",
+            help=f"the folder of the link or shims (default: {DEFAULT_BIN}, also on Windows)",
+        )
+        if name != "status":
+            command.add_argument("-n", "--dry-run", action="store_true", help="show what would be done, change nothing")
+        if name == "install":
+            command.add_argument(
+                "--python",
+                metavar="PYTHON",
+                help="the Python of the environment, which is then made again: a path or, with uv, a version such as "
+                "3.14; it must be installed (default: the Python that runs this, or an older installed one if a "
+                "dependency has no build for it yet)",
+            )
+            command.add_argument(
+                "--reinstall", action="store_true", help="make the environment again even if it is up to date"
+            )
+            command.add_argument(
+                "--force",
+                action="store_true",
+                help="replace a file of this name that is not of latex-toolkit install (never a folder)",
+            )
+            command.add_argument(
+                "--shim",
+                action="store_true",
+                default=WINDOWS,
+                help="write shims also where links work (the default on Windows)",
+            )
+        parsers[name] = command
+    help_parser = sub.add_parser(
+        "help",
+        description=HELP_HELP,
+        epilog=HELP_EXAMPLES,
+        formatter_class=raw,
+        prog=f"{PROGRAM} help",
+        usage=f"{PROGRAM} help [COMMAND]",
+    )
+    topics = [*sorted(parsers), "help", *tools]
+    help_parser.add_argument(
+        "topic", nargs="?", choices=topics, metavar="COMMAND", help=", ".join(topics)
+    )
+    parsers["help"] = help_parser
+    return parser, parsers
+
+
+RUN: dict[str, Callable[[argparse.Namespace], int]] = {
+    "install": command_install,
+    "uninstall": command_uninstall,
+    "status": command_status,
+}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line and return the exit status."""
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words[:1] == ["--version"]:
+        print(f"{PROGRAM} {version()}")
+        return 0
+    tools = tool_commands()
+
+    # A command for text gets its arguments unparsed: its own parser (in the environment) reads them.
+    if words and words[0] in tools:
+        return pass_through(words)
+    if words and not words[0].startswith("-") and words[0] not in MACHINE_COMMANDS:
+        known = ", ".join([*MACHINE_COMMANDS, *tools])
+        print(f"usage: {PROGRAM} COMMAND [options]", file=sys.stderr)
+        error(f"unknown command {words[0]!r} (known: {known})")
+        return 2
+    parser, parsers = build_parser(tools)
+    args = parser.parse_args(words)
+    if args.command in (None, "help"):
+        topic = getattr(args, "topic", None)
+        if topic in tools:
+            return pass_through([topic, "--help"])
+        (parsers[topic] if topic else parser).print_help()
+        return 0
+    try:
+        return RUN[args.command](args)
+    except OSError as problem:
+        error(str(problem))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

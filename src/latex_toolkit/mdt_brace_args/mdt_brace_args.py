@@ -1,6 +1,9 @@
 """Make TeX arguments and scripts explicit only inside Markdown math spans."""
 from collections.abc import Sequence
-from latex_toolkit.lib.markdown import brace_math_text, run_command
+
+from latex_toolkit.lib.markdown import brace_math_text
+from latex_toolkit.lib.text_command import run_text_command
+
 
 def transform_text(source: str) -> str:
     """Brace supported TeX arguments and scripts inside Markdown math.
@@ -19,4 +22,10 @@ def transform_text(source: str) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run Markdown math bracing in a selected input mode."""
-    return run_command(argv, transform=transform_text, description="Brace TeX arguments and scripts inside Markdown math.")
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description="Brace TeX arguments and scripts inside Markdown math.",
+        package=__package__,
+        file_kind="MyST Markdown",
+    )
