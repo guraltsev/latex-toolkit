@@ -1,8 +1,8 @@
-# greek_latex2unicode
+# `greek-latex2unicode`
 
 Convert conventional LaTeX Greek macros and selected common math macros to
 Unicode symbols only in parsed math mode. This is the reverse of
-`greek_unicode2latex` and preserves prose, comments, and complete-document
+`greek-unicode2latex` and preserves prose, comments, and complete-document
 preambles.
 
 ## Use Cases
@@ -11,31 +11,27 @@ preambles.
 - Convert canonical and alias spellings such as `\emptyset`/`\varnothing`,
   `\setminus`/`\smallsetminus`, `\leq`/`\le`, `\wedge`/`\land`, and
   `\to`/`\rightarrow`.
-- Reverse a `greek_unicode2latex` conversion.
+- Reverse a `greek-unicode2latex` conversion.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.greek_latex2unicode .\paper.tex
-python -m latex_toolkit.greek_latex2unicode --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.greek_latex2unicode --stdin
+```sh
+latex-toolkit greek-latex2unicode paper.tex             # in place; the original goes to .backup/
+latex-toolkit greek-latex2unicode paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit greek-latex2unicode --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit greek-latex2unicode                       # the clipboard (also: --clipboard)
 ```
 
-`transform_text(source)` returns the converted source.
+The options are those of every command (`latex-toolkit greek-latex2unicode --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit greek-latex2unicode` with the
+environment's Python.
 
 ## Python API
 
 Call `transform_text(source)` for in-memory conversion.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 LaTeX file to convert. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read stdin and write only converted source to stdout. |
-| `-o`, `--output`, `--output-file` | Write a separate result. |
-| `-B`, `--no-backup` | Skip the backup when overwriting a source file. |
 
 ## Examples
 
@@ -48,4 +44,4 @@ Complete-document preambles, prose, comments, and unsupported macros are preserv
 
 ## Related Commands
 
-`greek_unicode2latex` performs the opposite direction.
+`greek-unicode2latex` performs the opposite direction.

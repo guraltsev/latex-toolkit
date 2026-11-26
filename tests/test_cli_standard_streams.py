@@ -14,19 +14,19 @@ from pathlib import Path
 
 import pytest
 
+from latex_toolkit.brace_args import brace_args
+from latex_toolkit.full_normalize import full_normalize
+from latex_toolkit.greek_latex2unicode import greek_latex2unicode
+from latex_toolkit.greek_unicode2latex import greek_unicode2latex
 from latex_toolkit.math_dollar2latex import (
     math_dollar2latex,
 )
-from latex_toolkit.full_normalize import full_normalize
 from latex_toolkit.math_latex2dollar import (
     math_latex2dollar,
 )
-from latex_toolkit.brace_args import brace_args
-from latex_toolkit.greek_latex2unicode import greek_latex2unicode
-from latex_toolkit.greek_unicode2latex import greek_unicode2latex
-from latex_toolkit.template import template
 from latex_toolkit.sentence_per_line import sentence_per_line
 from latex_toolkit.syntax_regularizer import syntax_regularizer
+from latex_toolkit.template import template
 
 
 @pytest.mark.parametrize(

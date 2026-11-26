@@ -66,3 +66,25 @@ def test_sentence_formatting_preserves_hard_breaks_and_newline_convention() -> N
 def test_syntax_regularizer_does_not_cross_paragraph_boundaries() -> None:
     """Canonical wrapping changes soft line breaks only inside one ordinary paragraph."""
     assert regularize("One\nparagraph.\n\nOther\nparagraph.") == "One paragraph.\n\nOther paragraph."
+
+
+def test_markdown_sentences_do_not_end_at_abbreviations() -> None:
+    """i.e., Fig. 2, et al. and Dr. stay inside their sentences (each became a line break)."""
+    source = "Use i.e. this. See Fig. 2 here. Smith et al. agree. Dr. Who came. Done.\n"
+
+    assert sentences(source) == "Use i.e. this.\nSee Fig. 2 here.\nSmith et al. agree.\nDr. Who came.\nDone.\n"
+
+
+def test_a_display_on_its_own_line_inside_a_paragraph_stays_there() -> None:
+    """A ``$$ x = y. $$`` line between prose lines is not joined into the paragraph."""
+    source = "Para one. More\n$$ x = y. $$\nafter it. Last.\n"
+
+    assert sentences(source) == "Para one.\nMore\n$$ x = y. $$\nafter it.\nLast.\n"
+    assert regularize(source) == "Para one. More\n$$ x = y. $$\nafter it. Last.\n"
+
+
+def test_a_display_over_several_lines_inside_a_paragraph_keeps_its_lines() -> None:
+    """A multi-line ``$$`` display stays as it is, and the prose around it is formatted."""
+    source = "Before it. We get\n$$\nx = y.\n$$\nwhere x. Is real.\n"
+
+    assert sentences(source) == "Before it.\nWe get\n$$\nx = y.\n$$\nwhere x.\nIs real.\n"

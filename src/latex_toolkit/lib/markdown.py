@@ -8,8 +8,8 @@ other syntax-sensitive source remain byte-identical.
 Usage and API
 -------------
 Markdown command packages call ``regularize_text(...)``, ``sentence_text(...)``,
-and the math-span transforms.  ``run_command(...)`` supplies their common file,
-clipboard, and standard-stream interface.
+and the math-span transforms; their command line is the shared
+``latex_toolkit.lib.text_command.run_text_command(...)``.
 
 Implementation Approach
 -----------------------
@@ -22,14 +22,10 @@ malformed constructs are treated as opaque rather than partially rewritten.
 
 from __future__ import annotations
 
-import argparse
 import re
-import sys
-from collections.abc import Callable, Iterator, Sequence
-from pathlib import Path
+from collections.abc import Callable, Iterator
 
-from latex_toolkit.lib.backup import backup_file
-from latex_toolkit.lib.streams import configure_utf8_standard_streams
+from latex_toolkit.lib.snapper import sentence_breaks
 
 
 def regularize_text(source: str) -> str:
@@ -64,8 +60,9 @@ def sentence_text(source: str) -> str:
 
     Notes
     -----
-    Abbreviations, initials, decimals, and non-ASCII terminal punctuation are
-    intentionally not inferred.
+    Sentence boundaries come from ``snapper``, as for the LaTeX command, so
+    abbreviations (``i.e.``, ``Fig. 2``, ``et al.``) do not end a sentence.
+    Display math on lines of its own stays on those lines.
     """
     return _transform_prose(source, sentence_lines=True)
 
@@ -150,48 +147,6 @@ def full_normalize_text(source: str) -> str:
     return sentence_text(brace_math_text(latex_to_dollar_text(regularize_text(source))))
 
 
-def run_command(
-    argv: Sequence[str] | None,
-    *,
-    transform: Callable[[str], str],
-    description: str,
-) -> int:
-    """Run one Markdown transform in file, clipboard, or stream mode."""
-    parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("input_file", nargs="?", type=Path, help="UTF-8 MyST Markdown file")
-    parser.add_argument("-o", "--output", "--output-file", dest="output_file", type=Path)
-    parser.add_argument("-B", "--no-backup", action="store_true")
-    parser.add_argument("--clipboard", action="store_true")
-    parser.add_argument("--stdin", action="store_true")
-    args = parser.parse_args(argv)
-    if args.input_file is None and not args.clipboard and not args.stdin:
-        args.clipboard = True
-    if sum((args.input_file is not None, args.clipboard, args.stdin)) != 1:
-        parser.error("provide an input file, --clipboard, or --stdin")
-    if (args.clipboard or args.stdin) and args.output_file is not None:
-        parser.error("--output cannot be used with --clipboard or --stdin")
-    if args.stdin:
-        configure_utf8_standard_streams()
-        sys.stdout.write(transform(sys.stdin.read()))
-        return 0
-    if args.clipboard:
-        import pyperclip
-        source = pyperclip.paste()
-        if not source.strip():
-            print("Clipboard is empty; nothing was changed.")
-            return 0
-        pyperclip.copy(transform(source))
-        print("Transformed Markdown written back to the clipboard.")
-        return 0
-    if args.output_file is None and not args.no_backup:
-        backup_file(args.input_file)
-    destination = args.output_file or args.input_file
-    source = args.input_file.read_text(encoding="utf-8")
-    destination.write_text(transform(source), encoding="utf-8")
-    print(f"Transformed file written to: {destination}")
-    return 0
-
-
 def _transform_prose(source: str, *, sentence_lines: bool) -> str:
     """Render only accepted paragraph and atx-heading source segments."""
     _parse_myst(source)
@@ -209,6 +164,12 @@ def _transform_prose(source: str, *, sentence_lines: bool) -> str:
             output.append(lines[index])
             index += 1
             continue
+        # Display math that starts its own line keeps its lines, also inside a paragraph.
+        display_end = _display_end(lines, index)
+        if display_end is not None:
+            output.extend(lines[index:display_end])
+            index = display_end
+            continue
         heading = re.match(r"^( {0,3}#{1,6}[ \t]+)(.*?)([ \t]*#*[ \t]*)(\r?\n)?$", lines[index])
         if heading:
             prefix, content, suffix, ending = heading.groups()
@@ -217,7 +178,7 @@ def _transform_prose(source: str, *, sentence_lines: bool) -> str:
             continue
         end = index
         while end < len(lines) and lines[end].strip() and not _is_opaque_line(lines, end):
-            if re.match(r"^ {0,3}#{1,6}[ \t]+", lines[end]):
+            if re.match(r"^ {0,3}#{1,6}[ \t]+", lines[end]) or _display_end(lines, end) is not None:
                 break
             end += 1
         paragraph = "".join(lines[index:end])
@@ -243,8 +204,17 @@ def _render_inline(source: str, newline: str, *, sentence_lines: bool) -> str:
     masked = re.sub(r"(?s)\\\(.*?\\\)|\\\[.*?\\\]|(?<!\\)\$\$.*?\$\$|(?<!\\)\$[^$\r\n]+?\$", mask, masked)
     normalized = re.sub(r"[ \t]*\r?\n[ \t]*", " ", masked)
     normalized = re.sub(r"[ \t]+", " ", normalized).strip()
-    if sentence_lines:
-        normalized = re.sub(r"([.!?][\"'\)\]\}]*)(?:\s+)", r"\1" + newline, normalized)
+    if sentence_lines and normalized:
+        # The sentence boundaries come from snapper, which knows abbreviations
+        # (i.e., Fig. 2, et al., Dr.); only the spaces between words change.
+        words = normalized.split(" ")
+        try:
+            (breaks,) = sentence_breaks([words], file_format="plaintext")
+        except ValueError:
+            breaks = [False] * (len(words) - 1)
+        normalized = words[0] + "".join(
+            (newline if is_break else " ") + word for is_break, word in zip(breaks, words[1:], strict=True)
+        )
     for token, value in protected.items():
         normalized = normalized.replace(token, value)
     return normalized
@@ -398,6 +368,24 @@ def _opaque_block_end(lines: list[str], start: int) -> int:
         while index < len(lines) and "|" in lines[index] and lines[index].strip():
             index += 1
         return index
+    return start + 1
+
+
+def _display_end(lines: list[str], start: int) -> int | None:
+    """Return the exclusive end of a display (``$$`` or ``\\[``) that starts line ``start``, or ``None``."""
+    opening = re.match(r"^[ \t]*(\$\$|\\\[)", lines[start])
+    if opening is None:
+        return None
+    closing = "$$" if opening.group(1) == "$$" else "\\]"
+    if closing in lines[start][opening.end() :]:
+        return start + 1
+    # A display over several lines ends at the line with the closing delimiter,
+    # within its paragraph.
+    for index in range(start + 1, len(lines)):
+        if not lines[index].strip():
+            break
+        if closing in lines[index]:
+            return index + 1
     return start + 1
 
 

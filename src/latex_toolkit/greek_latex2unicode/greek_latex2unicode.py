@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from latex_toolkit.greek_unicode2latex.greek_unicode2latex import _run_command
 from latex_toolkit.greek_unicode2latex.greek_unicode2latex import transform_text as _transform_text
+from latex_toolkit.lib.text_command import run_text_command
 
 
 def transform_text(source: str) -> str:
@@ -31,21 +31,21 @@ def transform_text(source: str) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run LaTeX math macro to Unicode conversion in a selected input mode.
+    """Run LaTeX math macro to Unicode conversion on a file, the clipboard, or standard streams.
 
     Parameters
     ----------
     argv : sequence of str, optional
-        Command-line arguments without the executable name.
+        Command-line arguments without the program name.
 
     Returns
     -------
     int
-        Zero after a completed transformation.
-
-    Raises
-    ------
-    SystemExit
-        Arguments select incompatible input or output modes.
+        Process exit status; zero indicates success.
     """
-    return _run_command(argv, reverse=True)
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description="Convert recognized LaTeX math macros to Unicode symbols in math mode.",
+        package=__package__,
+    )

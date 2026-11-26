@@ -1,4 +1,4 @@
-# template
+# `template`
 
 Provide a small, customizable parser-based LaTeX transformation template. The
 included example traverses every node in each top-level `document` body and
@@ -18,32 +18,24 @@ complete document bodies; it is intended to be edited by extending
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.template .\paper.tex
-python -m latex_toolkit.template .\paper.tex -o .\paper.out.tex
-python -m latex_toolkit.template --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.template --stdin
+```sh
+latex-toolkit template paper.tex             # in place; the original goes to .backup/
+latex-toolkit template paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit template --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit template                       # the clipboard (also: --clipboard)
 ```
 
-Without an output path, file mode writes `paper_modified.tex` beside the
-source. Clipboard mode replaces nonempty clipboard text. Standard-stream mode
-reads stdin and writes only the transformed text to stdout. Neither mode can be
-combined with a file or output path.
+The options are those of every command (`latex-toolkit template --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit template` with the
+environment's Python.
 
 ## Python API
 
 `transform_text(source)` performs the example transformation. Customize
 `DocumentTransformer` to define another node transformation.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 complete LaTeX document to transform. |
-| `-o`, `--output`, `--output-file` | Write a separate result and preserve the input. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read stdin and write only transformed source to stdout. |
-| `-B`, `--no-backup` | Skip the backup when overwriting the input. |
 
 ## Examples
 
@@ -57,4 +49,4 @@ methods to define another node-specific transformation.
 
 ## Related Commands
 
-`brace_args` is another parser-based document transformation with a fixed rule.
+`brace-args` is another parser-based document transformation with a fixed rule.

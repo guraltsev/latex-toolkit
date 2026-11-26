@@ -1,4 +1,4 @@
-# greek_unicode2latex
+# `greek-unicode2latex`
 
 Convert Unicode Greek and selected common math symbols to conventional LaTeX
 macros only in parsed math mode. Inline/display delimiters and common math
@@ -14,27 +14,23 @@ are preserved.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.greek_unicode2latex .\paper.tex
-python -m latex_toolkit.greek_unicode2latex --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.greek_unicode2latex --stdin
+```sh
+latex-toolkit greek-unicode2latex paper.tex             # in place; the original goes to .backup/
+latex-toolkit greek-unicode2latex paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit greek-unicode2latex --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit greek-unicode2latex                       # the clipboard (also: --clipboard)
 ```
 
-`transform_text(source)` returns the converted source.
+The options are those of every command (`latex-toolkit greek-unicode2latex --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit greek-unicode2latex` with the
+environment's Python.
 
 ## Python API
 
 Call `transform_text(source)` for in-memory conversion.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 LaTeX file to convert. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read stdin and write only converted source to stdout. |
-| `-o`, `--output`, `--output-file` | Write a separate result. |
-| `-B`, `--no-backup` | Skip the backup when overwriting a source file. |
 
 ## Examples
 
@@ -47,4 +43,4 @@ Complete-document preambles, prose, comments, and unsupported symbols are preser
 
 ## Related Commands
 
-`greek_latex2unicode` performs the opposite direction.
+`greek-latex2unicode` performs the opposite direction.

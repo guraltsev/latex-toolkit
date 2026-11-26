@@ -1,4 +1,4 @@
-# syntax_regularizer
+# `syntax-regularizer`
 
 Regularize physical-line layout without changing LaTeX content. It removes
 leading indentation from ordinary prose, unwraps uncommented inline math, and
@@ -20,31 +20,23 @@ parsed safely is returned unchanged.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.syntax_regularizer .\paper.tex
-python -m latex_toolkit.syntax_regularizer .\paper.tex -o .\paper.out.tex
-python -m latex_toolkit.syntax_regularizer --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.syntax_regularizer --stdin
+```sh
+latex-toolkit syntax-regularizer paper.tex             # in place; the original goes to .backup/
+latex-toolkit syntax-regularizer paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit syntax-regularizer --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit syntax-regularizer                       # the clipboard (also: --clipboard)
 ```
 
-Without an output path, file mode writes `paper_regularized.tex` beside the
-source. Clipboard mode replaces nonempty clipboard text. Standard-stream mode
-reads stdin and writes only the transformed text to stdout. Neither mode can be
-combined with a file or output path.
+The options are those of every command (`latex-toolkit syntax-regularizer --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit syntax-regularizer` with the
+environment's Python.
 
 ## Python API
 
 `transform_text(source)` regularizes complete document bodies or fragments.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 LaTeX file to regularize. |
-| `-o`, `--output`, `--output-file` | Write a separate result and preserve the input. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read stdin and write only regularized source to stdout. |
-| `-B`, `--no-backup` | Skip the backup when overwriting the input. |
 
 ## Examples
 
@@ -58,5 +50,5 @@ environments retain their protected layout. Unsafe incomplete input is unchanged
 
 ## Related Commands
 
-`full_normalize` applies this command around `brace_args` and
-`sentence_per_line`, after `math_dollar2latex` standardizes math delimiters.
+`full-normalize` applies this command around `brace-args` and
+`sentence-per-line`, after `math-dollar2latex` standardizes math delimiters.

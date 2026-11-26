@@ -1,4 +1,4 @@
-# brace_args
+# `brace-args`
 
 Make implicit single-token arguments explicit without changing their contents.
 The command uses the LaTeX parser to add braces around unbraced mandatory macro
@@ -19,29 +19,23 @@ treated as a LaTeX fragment.
 
 ## Usage
 
-```powershell
-python -m latex_toolkit.brace_args .\paper.tex
-python -m latex_toolkit.brace_args .\paper.tex -o .\paper.braced.tex
-python -m latex_toolkit.brace_args --clipboard
-Get-Content .\paper.tex -Raw | python -m latex_toolkit.brace_args --stdin
+```sh
+latex-toolkit brace-args paper.tex             # in place; the original goes to .backup/
+latex-toolkit brace-args paper.tex -o out.tex  # into another file; paper.tex is kept
+latex-toolkit brace-args --stdin < paper.tex   # a filter: standard input to standard output
+latex-toolkit brace-args                       # the clipboard (also: --clipboard)
 ```
 
-Complete documents retain their preambles. Standalone LaTeX fragments are
-transformed in full. File mode writes `paper_braced.tex` by default.
+The options are those of every command (`latex-toolkit brace-args --help`):
+`-o`, `--output` writes elsewhere and makes no backup; `-B`, `--no-backup` overwrites
+without a backup; `--stdin` reads UTF-8 LaTeX from standard input and writes
+only the result to standard output; `--clipboard` transforms the clipboard.
+Without `latex-toolkit` on PATH, run `python -m latex_toolkit brace-args` with the
+environment's Python.
 
 ## Python API
 
 `transform_text(source)` returns braced LaTeX source.
-
-## Options
-
-| Option | Meaning |
-| --- | --- |
-| `input` | UTF-8 LaTeX file to transform in place. |
-| `-o`, `--output`, `--output-file` | Write a separate result and preserve the input. |
-| `--clipboard` | Transform nonempty clipboard text. |
-| `--stdin` | Read all source from stdin and write only transformed source to stdout. |
-| `-B`, `--no-backup` | Skip the timestamped backup when overwriting the input. |
 
 ## Examples
 
@@ -55,5 +49,5 @@ combinations are rejected before transformation.
 
 ## Related Commands
 
-`syntax_regularizer` is a neighboring source-layout transform; `template`
+`syntax-regularizer` is a neighboring source-layout transform; `template`
 provides a customizable parser-based transformation skeleton.

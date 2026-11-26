@@ -4,36 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "latex-toolkit"
-version = "0.1.0"
-description = "Preservation-focused command-line transformations for LaTeX source."
+version = "0.2.0"
+description = "Preservation-focused command-line transformations for LaTeX and MyST Markdown source."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "myst-parser>=4.0",
-    "pylatexenc>=3.0a33",
+    # 3.0a33 and 3.0b2 are tested; 3.x is the LatexWalker API the commands use.
+    "pylatexenc>=3.0a33,<4",
     "pyperclip>=1.9",
     "snapper-fmt==0.7.9",
 ]
 
-[project.scripts]
-math_dollar2latex = "latex_toolkit.math_dollar2latex.math_dollar2latex:main"
-math_latex2dollar = "latex_toolkit.math_latex2dollar.math_latex2dollar:main"
-template = "latex_toolkit.template.template:main"
-brace_args = "latex_toolkit.brace_args.brace_args:main"
-sentence_per_line = "latex_toolkit.sentence_per_line.sentence_per_line:main"
-syntax_regularizer = "latex_toolkit.syntax_regularizer.syntax_regularizer:main"
-eqnum_label = "latex_toolkit.eqnum_label.eqnum_label:main"
-full_normalize = "latex_toolkit.full_normalize.full_normalize:main"
-greek_unicode2latex = "latex_toolkit.greek_unicode2latex.greek_unicode2latex:main"
-greek_latex2unicode = "latex_toolkit.greek_latex2unicode.greek_latex2unicode:main"
-mdt_full_normalize = "latex_toolkit.mdt_full_normalize.mdt_full_normalize:main"
-mdt_sentence_per_line = "latex_toolkit.mdt_sentence_per_line.mdt_sentence_per_line:main"
-mdt_syntax_regularizer = "latex_toolkit.mdt_syntax_regularizer.mdt_syntax_regularizer:main"
-mdt_math_latex2dollar = "latex_toolkit.mdt_math_latex2dollar.mdt_math_latex2dollar:main"
-mdt_math_dollar2latex = "latex_toolkit.mdt_math_dollar2latex.mdt_math_dollar2latex:main"
-mdt_brace_args = "latex_toolkit.mdt_brace_args.mdt_brace_args:main"
-mdt_greek_unicode2latex = "latex_toolkit.mdt_greek_unicode2latex.mdt_greek_unicode2latex:main"
-mdt_greek_latex2unicode = "latex_toolkit.mdt_greek_latex2unicode.mdt_greek_latex2unicode:main"
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -44,4 +28,17 @@ include = ["latex_toolkit*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "src"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-include = ["latex-toolkit"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "W"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+ignore_missing_imports = true

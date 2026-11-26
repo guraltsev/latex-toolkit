@@ -3,13 +3,9 @@ r"""This module converts command-style LaTeX math delimiters to dollar delimiter
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 
-from latex_toolkit.math_dollar2latex.math_dollar2latex import (
-    _run_command,
-    _process_file,
-    transform_text as _transform_text,
-)
+from latex_toolkit.lib.text_command import run_text_command
+from latex_toolkit.math_dollar2latex.math_dollar2latex import transform_text as _transform_text
 
 
 def transform_text(source: str) -> str:
@@ -39,49 +35,22 @@ def transform_text(source: str) -> str:
     return _transform_text(source, reverse=True)
 
 
-def _process_file(input_path: Path, output_path: Path) -> Path:
-    """Transform one UTF-8 LaTeX file and write a separate UTF-8 result.
-
-    Parameters
-    ----------
-    input_path : pathlib.Path
-        Source file to read without modifying.
-    output_path : pathlib.Path
-        Destination to create or replace with transformed source.
-
-    Returns
-    -------
-    pathlib.Path
-        The destination supplied by the caller.
-
-    Raises
-    ------
-    OSError
-        The source cannot be read or the destination cannot be written.
-    """
-    return _process_file(input_path, output_path, reverse=True)
-
-
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run conversion in file, clipboard, or standard-stream mode.
+    """Run the conversion on a file, the clipboard, or standard streams.
 
     Parameters
     ----------
     argv : sequence of str, optional
-        Command-line arguments without the executable name.
+        Command-line arguments without the program name.
 
     Returns
     -------
     int
         Process exit status; zero indicates success.
-
-    Raises
-    ------
-    SystemExit
-        Arguments select incompatible input or output modes.
     """
-    return _run_command(argv, reverse=True)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description=r"Convert \(...\) and \[...\] to $...$ and $$...$$.",
+        package=__package__,
+    )

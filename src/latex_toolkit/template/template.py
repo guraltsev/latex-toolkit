@@ -8,15 +8,10 @@ preamble unchanged.
 
 from __future__ import annotations
 
-import argparse
-import sys
 from collections.abc import Sequence
-from pathlib import Path
-from typing import Any
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from latex_toolkit.lib.backup import backup_file
-from latex_toolkit.lib.streams import configure_utf8_standard_streams
+from latex_toolkit.lib.text_command import run_text_command
 
 if TYPE_CHECKING:
     from pylatexenc.latexnodes.nodes import LatexMacroNode
@@ -128,130 +123,24 @@ def transform_text(source: str) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the transformer in file, clipboard, or standard-stream mode.
-
-    With no arguments, the command transforms the system clipboard.
+    """Run the template transformation on a file, the clipboard, or standard streams.
 
     Parameters
     ----------
     argv : sequence of str, optional
-        Command-line arguments without the executable name. When omitted,
-        arguments are read from ``sys.argv``.
+        Command-line arguments without the program name.
 
     Returns
     -------
     int
-        Process exit status; zero indicates a completed transformation.
-
-    Raises
-    ------
-    SystemExit
-        Arguments select multiple input modes or combine a non-file mode with
-        an output path.
+        Process exit status; zero indicates success.
     """
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-
-    # Default to clipboard mode when the caller does not provide an input file
-    # or an explicit mode flag.
-    if args.input_file is None and not args.clipboard and not args.stdin:
-        args.clipboard = True
-
-    # Reject ambiguous input modes before performing any transformation.
-    selected_inputs = sum((args.input_file is not None, args.clipboard, args.stdin))
-    if selected_inputs != 1:
-        parser.error("provide an input file, --clipboard, or --stdin")
-    if (args.clipboard or args.stdin) and args.output_file is not None:
-        parser.error("--output cannot be used with --clipboard or --stdin")
-
-    # Handle the validated input modes as explicit cases before returning
-    # one shared success status.
-    if args.clipboard:
-        _process_clipboard()
-    elif args.stdin:
-        configure_utf8_standard_streams()
-        sys.stdout.write(transform_text(sys.stdin.read()))
-    else:
-        input_path = args.input_file
-        if args.output_file is None and not args.no_backup:
-            backup_file(input_path)
-        output_path = args.output_file or input_path
-        _process_file(input_path, output_path)
-        print(f"Transformed file written to: {output_path}")
-
-    return 0
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the command-line interface shared by direct and module execution."""
-    parser = argparse.ArgumentParser(
-        description=(
-            r"Transform LaTeX inside \begin{document} ... \end{document}."
-        )
+    return run_text_command(
+        argv,
+        transform=transform_text,
+        description='Transform LaTeX inside \\begin{document} ... \\end{document}.',
+        package=__package__,
     )
-    parser.add_argument(
-        "input_file",
-        nargs="?",
-        type=Path,
-        help="UTF-8 LaTeX file to transform",
-    )
-    parser.add_argument(
-        "-o",
-        "--output",
-        "--output-file",
-        dest="output_file",
-        type=Path,
-        help="destination path; preserves INPUT and skips its backup",
-    )
-    parser.add_argument(
-        "-B", "--no-backup", action="store_true", help="overwrite INPUT without a backup"
-    )
-    parser.add_argument(
-        "--clipboard",
-        action="store_true",
-        help="transform the system clipboard instead of a file",
-    )
-    parser.add_argument(
-        "--stdin",
-        action="store_true",
-        help="read UTF-8 LaTeX from stdin and write the result to stdout",
-    )
-    return parser
-
-
-def _default_output_path(input_path: Path) -> Path:
-    """Return a sibling output path with ``_modified`` before the extension."""
-    suffix = input_path.suffix or ".tex"
-    stem = input_path.stem if input_path.suffix else input_path.name
-    return input_path.with_name(f"{stem}_modified{suffix}")
-
-
-def _process_file(input_path: Path, output_path: Path) -> Path:
-    """Transform one UTF-8 LaTeX file and write a separate UTF-8 result.
-
-    Parameters
-    ----------
-    input_path : pathlib.Path
-        Source file to read without modifying.
-    output_path : pathlib.Path
-        Destination to create or replace with the transformed source.
-
-    Returns
-    -------
-    pathlib.Path
-        The destination path supplied by the caller.
-
-    Raises
-    ------
-    OSError
-        The source cannot be read or the destination cannot be written.
-    """
-    # Read before opening the destination so an identical input and output path
-    # cannot truncate the source before transformation completes.
-    source = input_path.read_text(encoding="utf-8")
-    transformed = transform_text(source)
-    output_path.write_text(transformed, encoding="utf-8")
-    return output_path
 
 
 def _process_clipboard() -> None:

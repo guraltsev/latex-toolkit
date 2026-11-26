@@ -4,8 +4,8 @@ The test uses a real temporary source file and filesystem copy. Clock values
 and implementation details other than the resulting backup are out of scope.
 """
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 from latex_toolkit.lib.backup import backup_file
 
